@@ -1,14 +1,10 @@
-from pg_utils import PostgresChain, init_pool
+from pg_utils import PostgresChain
 import warnings
 warnings.filterwarnings("ignore")
-import asyncio
-from agent_tools import create_user_proxy, create_schema_agent, create_shipment_agent, init_client, initiate_planner_agent, create_customer_agent
+from agent_tools import create_user_proxy, create_schema_agent, create_shipment_agent, init_client, create_customer_agent
 from autogen_agentchat.conditions import TextMentionTermination
 from autogen_agentchat.teams import RoundRobinGroupChat
 from autogen_agentchat.ui import Console
-from typing import Sequence
-import pwinput
-
 
 
 async def init_roundrobin_group_chat(init_task, connection_pool):
