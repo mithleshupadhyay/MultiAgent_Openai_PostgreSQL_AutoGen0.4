@@ -5,37 +5,38 @@ import pwinput
 import asyncio
 from typing import Dict
 import os
-from autogen_ext.models.openai import AzureOpenAIChatCompletionClient
+from autogen_ext.models.openai import OpenAIChatCompletionClient
 from autogen_core.models import UserMessage
-import json  # Import json module to convert data to JSON string
+import json # Import json module to convert data to JSON string
 from dotenv import load_dotenv
 load_dotenv(override=True)
 
 # Retrieve environment variables
-POSTGRES_USER = os.getenv('POSTGRES_USER')
-POSTGRES_HOST = os.getenv('POSTGRES_HOST')
-POSTGRES_PORT = os.getenv('POSTGRES_PORT')
-POSTGRES_DB = os.getenv('POSTGRES_DB')
-AZURE_OPENAI_KEY = os.getenv('AZURE_OPENAI_KEY')
-AZURE_OPENAI_ENDPOINT = os.getenv('AZURE_OPENAI_ENDPOINT')
-AZURE_OPENAI_DEPLOYMENT = os.getenv('AZURE_OPENAI_DEPLOYMENT')
+POSTGRES_USER = os.getenv('POSTGRES_USER') or os.getenv('POSTGRES_DTXS_USER')
+POSTGRES_HOST = os.getenv('POSTGRES_HOST') or os.getenv('POSTGRES_DTXS_HOST') or 'localhost'
+POSTGRES_PORT = os.getenv('POSTGRES_PORT') or os.getenv('POSTGRES_DTXS_PORT') or '5432'
+POSTGRES_DB = os.getenv('POSTGRES_DB') or os.getenv('POSTGRES_DTXS_DB')
+OPENAI_API_KEY = os.getenv('OPENAI_API_KEY')
+OPENAI_MODEL = os.getenv('OPENAI_MODEL', 'gpt-4o-mini')
 
 
 class Question(BaseModel):
     question: str
 
-def init_pool(pw):
+def init_pool(pw=None):
     # Initialize connection pool
+    if pw is None:
+        pw = os.getenv('POSTGRES_PASSWORD') or os.getenv('POSTGRES_DTXS_PASSWORD')
     connection_pool = pool.SimpleConnectionPool(
-        1, 20,  # minconn, maxconn
-        user=os.getenv('POSTGRES_USER'),
+        1, 20, # minconn, maxconn
+        user=POSTGRES_USER,
         password=pw,
-        host=os.getenv('POSTGRES_HOST'),
-        port=os.getenv('POSTGRES_PORT'),
-        database=os.getenv('POSTGRES_DB')
+        host=POSTGRES_HOST,
+        port=POSTGRES_PORT,
+        database=POSTGRES_DB
     )
     return connection_pool
- 
+
 class PostgresChain():
     def __init__(self, connection_pool):
 
@@ -50,16 +51,16 @@ class PostgresChain():
     async def get_procedure_info(self) -> str:
 
         procedure_query = """
-        SELECT
-            routine_schema,
-            routine_name,
-            routine_type,
-            data_type AS return_type,
-            specific_name
-        FROM information_schema.routines
-        WHERE routine_schema = 'public'
-        ORDER BY routine_schema, routine_name;
-        """
+SELECT
+    routine_schema,
+    routine_name,
+    routine_type,
+    data_type AS return_type,
+    specific_name
+FROM information_schema.routines
+WHERE routine_schema = 'public'
+ORDER BY routine_schema, routine_name;
+"""
         schema_cur = self.conn.cursor()
         schema_cur.execute(procedure_query)
         columns = [desc[0] for desc in schema_cur.description]
@@ -75,42 +76,42 @@ class PostgresChain():
         print("Getting schema")
         try:
             with open('schema.json', 'r') as f:
-                schema = await json.load(f)
-                return schema
+                schema = json.load(f)
+            return json.dumps(schema, indent=2)
         except:
             query = """
-            SELECT
-                cols.table_schema,
-                cols.table_name,
-                cols.column_name,
-                cols.data_type,
-                cols.is_nullable,
-                cons.constraint_type,
-                cons.constraint_name,
-                fk.references_table AS referenced_table,
-                fk.references_column AS referenced_column
-            FROM information_schema.columns cols
-            LEFT JOIN information_schema.key_column_usage kcu
-                ON cols.table_schema = kcu.table_schema
-                AND cols.table_name = kcu.table_name
-                AND cols.column_name = kcu.column_name
-            LEFT JOIN information_schema.table_constraints cons
-                ON kcu.table_schema = cons.table_schema
-                AND kcu.table_name = cons.table_name
-                AND kcu.constraint_name = cons.constraint_name
-            LEFT JOIN (
-                SELECT
-                    rc.constraint_name,
-                    kcu.table_name AS references_table,
-                    kcu.column_name AS references_column
-                FROM information_schema.referential_constraints rc
-                JOIN information_schema.key_column_usage kcu
-                    ON rc.unique_constraint_name = kcu.constraint_name
-            ) fk
-                ON cons.constraint_name = fk.constraint_name
-            WHERE cols.table_schema = 'public'
-            ORDER BY cols.table_schema, cols.table_name, cols.ordinal_position;
-            """
+SELECT
+    cols.table_schema,
+    cols.table_name,
+    cols.column_name,
+    cols.data_type,
+    cols.is_nullable,
+    cons.constraint_type,
+    cons.constraint_name,
+    fk.references_table AS referenced_table,
+    fk.references_column AS referenced_column
+FROM information_schema.columns cols
+LEFT JOIN information_schema.key_column_usage kcu
+    ON cols.table_schema = kcu.table_schema
+    AND cols.table_name = kcu.table_name
+    AND cols.column_name = kcu.column_name
+LEFT JOIN information_schema.table_constraints cons
+    ON kcu.table_schema = cons.table_schema
+    AND kcu.table_name = cons.table_name
+    AND kcu.constraint_name = cons.constraint_name
+LEFT JOIN (
+    SELECT
+        rc.constraint_name,
+        kcu.table_name AS references_table,
+        kcu.column_name AS references_column
+    FROM information_schema.referential_constraints rc
+    JOIN information_schema.key_column_usage kcu
+        ON rc.unique_constraint_name = kcu.constraint_name
+) fk
+    ON cons.constraint_name = fk.constraint_name
+WHERE cols.table_schema = 'public'
+ORDER BY cols.table_schema, cols.table_name, cols.ordinal_position;
+"""
             schema_cur = self.conn.cursor()
             schema_cur.execute(query)
             columns = [desc[0] for desc in schema_cur.description]
@@ -124,24 +125,22 @@ class PostgresChain():
 
 
     async def nl2query(self, user_q: str):
-    # Generate SQL query from natural language question
-    # currently not used in this demo 
+        # Generate SQL query from natural language question
+        # currently not used in this demo
         q = Question(question=user_q)
-        llm_model = AzureOpenAIChatCompletionClient(
-        azure_deployment=AZURE_OPENAI_DEPLOYMENT,
-        model="gpt-4",
-        api_version="2024-12-01-preview",
-        azure_endpoint=AZURE_OPENAI_ENDPOINT,
-        api_key=AZURE_OPENAI_KEY
+        llm_model = OpenAIChatCompletionClient(
+            model=OPENAI_MODEL,
+            api_key=OPENAI_API_KEY
         )
         prompt = f"Translate the following natural language question to a postgresql query syntax without any prefix: {q.question} ensure the query adheres with following schema: {self.schema}. Make sure conditions are not case sensitive."
         messages = [
-        UserMessage(content=prompt, source="user"),
+            UserMessage(content=prompt, source="user"),
         ]
         response = await llm_model.create(messages=messages)
 
         sql_query = response.content
         return sql_query
+
     async def execute_query(self, query: str) -> list:
         try:
             query_cursor = self.conn.cursor()
@@ -150,13 +149,13 @@ class PostgresChain():
                 result = query_cursor.fetchall()
             else:
                 result = ["Operation successful"]
-                self.conn.commit()     
+            self.conn.commit()
         except psycopg2.Error as e:
             self.conn.rollback()
             result = [e]
         query_cursor.close()
         return result
-        
+
     async def exec_add_customer(self, procedure_name: str, input_vals: list) -> str:
 
         try:
@@ -173,7 +172,7 @@ class PostgresChain():
         except Exception as e:
             self.conn.rollback()
             return f"An error occurred while executing the stored procedure: {e}"
-        
+
     async def exec_send_shipment(self, procedure_name: str, input_vals: list) -> str:
         try:
             cursor = self.conn.cursor()
@@ -182,20 +181,18 @@ class PostgresChain():
             for item in input_vals:
                 if isinstance(item, list):
                     item = json.dumps(item)
-                    values.append(item)
-                else:
-                    values.append(item)
+                values.append(item)
 
             # Define the parameter placeholders for the stored procedure
             param_placeholders = ', '.join([
-                '%s::INTEGER',  # customer_id
-                '%s::INTEGER',  # origin_id
-                '%s::INTEGER',  # destination_id
-                '%s::DATE',     # shipment_date
-                '%s::JSONB',    # items
-                '%s::VARCHAR',  # status
-                '%s::VARCHAR',  # tracking_status
-                '%s::INTEGER'   # location_id
+                '%s::INTEGER', # customer_id
+                '%s::INTEGER', # origin_id
+                '%s::INTEGER', # destination_id
+                '%s::DATE', # shipment_date
+                '%s::JSONB', # items
+                '%s::VARCHAR', # status
+                '%s::VARCHAR', # tracking_status
+                '%s::INTEGER' # location_id
             ])
 
             # Construct the SQL command
@@ -214,10 +211,10 @@ class PostgresChain():
 # uncomment if you want to run this file directly
 # if __name__ == "__main__":
 
-    # pg = PostgresChain()
-    # a= asyncio.run(pg.exec_send_shipment("send_shipment", 
-    #                                      [11, 1, 2, date(2023, 10, 1),[{"product_id": 1, "quantity": 2}, {"product_id": 2, "quantity": 3}],
-    #                                       "in transit", "in transit", 1]))
-    # print(a)
-    # pg.__close__(pool=True)
-    # print("connections closed succssfully")
+#     pg = PostgresChain()
+#     a= asyncio.run(pg.exec_send_shipment("send_shipment",
+#     [11, 1, 2, date(2023, 10, 1),[{"product_id": 1, "quantity": 2}, {"product_id": 2, "quantity": 3}],
+#     "in transit", "in transit", 1]))
+#     print(a)
+#     pg.__close__(pool=True)
+#     print("connections closed succssfully")

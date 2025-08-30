@@ -4,22 +4,22 @@ from dotenv import load_dotenv
 load_dotenv(override=True)
 
 # Retrieve environment variables
-POSTGRES_USER = os.getenv('POSTGRES_USER')
-POSTGRES_PASSWORD = os.getenv('POSTGRES_PASSWORD')
-POSTGRES_HOST = os.getenv('POSTGRES_HOST')
-POSTGRES_PORT = os.getenv('POSTGRES_PORT')
-POSTGRES_DB= os.getenv('POSTGRES_DB')
+POSTGRES_USER = os.getenv('POSTGRES_USER') or os.getenv('POSTGRES_DTXS_USER')
+POSTGRES_PASSWORD = os.getenv('POSTGRES_PASSWORD') or os.getenv('POSTGRES_DTXS_PASSWORD')
+POSTGRES_HOST = os.getenv('POSTGRES_HOST') or os.getenv('POSTGRES_DTXS_HOST') or 'localhost'
+POSTGRES_PORT = os.getenv('POSTGRES_PORT') or os.getenv('POSTGRES_DTXS_PORT') or '5432'
+POSTGRES_DB= os.getenv('POSTGRES_DB') or os.getenv('POSTGRES_DTXS_DB')
 
 def execute_sql_file(cursor, sql_file_path):
     with open(sql_file_path, 'r') as file:
         sql = file.read()
-        print(f"Executing SQL file: {sql_file_path}")
-        print(sql)  # Debug print to verify the content of the SQL file
-        try:
-            cursor.execute(sql)
-        except Exception as e:
-            print(f"Error executing SQL file: {e}")
-        
+    print(f"Executing SQL file: {sql_file_path}")
+    print(sql) # Debug print to verify the content of the SQL file
+    try:
+        cursor.execute(sql)
+    except Exception as e:
+        print(f"Error executing SQL file: {e}")
+
 
 
 if __name__ == "__main__":
@@ -63,6 +63,3 @@ if __name__ == "__main__":
         cursor.close()
         connection.close()
         print("Rolled back the changes and closed the connection.")
-
-
- 

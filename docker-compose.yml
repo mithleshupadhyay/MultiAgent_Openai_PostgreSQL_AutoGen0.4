@@ -1,0 +1,36 @@
+version: "3.9"
+
+services:
+  pg-dtxs:
+    image: pgvector/pgvector:pg16
+    container_name: pg-dtxs-lab
+    restart: always
+    environment:
+      POSTGRES_DB: ${POSTGRES_DTXS_DB}
+      POSTGRES_USER: ${POSTGRES_DTXS_USER}
+      POSTGRES_PASSWORD: ${POSTGRES_DTXS_PASSWORD}
+    ports:
+      - "${POSTGRES_DTXS_PORT:-5432}:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_DTXS_USER} -d ${POSTGRES_DTXS_DB} -h localhost"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  pgadmin:
+    image: dpage/pgadmin4
+    restart: always
+    environment:
+      PGADMIN_DEFAULT_EMAIL: ${PGADMIN_DEFAULT_EMAIL}
+      PGADMIN_DEFAULT_PASSWORD: ${PGADMIN_DEFAULT_PASSWORD}
+    ports:
+      - "18081:80"
+    depends_on:
+      pg-dtxs:
+        condition: service_healthy
+
+volumes:
+  pgdata:
+    driver: local
